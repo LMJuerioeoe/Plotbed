@@ -312,8 +312,8 @@
     <p class="section-label" style="margin-top:24px;">Artwork</p>
     <div class="field">
       <div class="dropzone" id="dropzone">
-        Drop an <strong>.svg</strong> file here<br>or click to browse
-        <input type="file" id="fileInput" accept="image/svg+xml,.svg" style="display:none;">
+        Drop an <strong>.svg</strong>, <strong>.png</strong> or <strong>.jpg</strong> here<br>or click to browse
+        <input type="file" id="fileInput" accept="image/svg+xml,.svg,image/png,image/jpeg,.png,.jpg,.jpeg" style="display:none;">
       </div>
     </div>
     <div class="field">
@@ -326,7 +326,35 @@
       <div class="field"><label>Margin (mm)</label><input type="number" id="margin" value="10"></div>
     </div>
 
-    <button class="solid" id="generateBtn">Generate G-code</button>
+    <div id="shadingPanel" style="display:none;">
+      <p class="section-label" style="margin-top:24px;">Shading (raster image)</p>
+      <div class="row2">
+        <div class="field"><label>Line pitch (mm)</label><input type="number" id="linePitch" value="0.5" step="0.1" min="0.15"></div>
+        <div class="field"><label>Darkness shift</label><input type="number" id="darkness" value="0" step="5"></div>
+      </div>
+      <div class="row2">
+        <div class="field" style="display:flex;align-items:center;gap:8px;padding-top:18px;">
+          <input type="checkbox" id="invertImg" style="width:auto;"><label for="invertImg" style="margin:0;">Invert tones</label>
+        </div>
+        <div class="field" style="display:flex;align-items:center;gap:8px;padding-top:18px;">
+          <input type="checkbox" id="crosshatchImg" checked style="width:auto;"><label for="crosshatchImg" style="margin:0;">Crosshatch shadows</label>
+        </div>
+      </div>
+      <p class="hint">Finer pitch = darker, denser, slower plots. Line pitch is also limited by your pen tip width — going much below it just wastes time.</p>
+    </div>
+
+    <p class="section-label" style="margin-top:24px;">Efficiency</p>
+    <div class="field">
+      <label>Simplify tolerance (mm)</label>
+      <input type="number" id="simplifyTol" value="0.15" step="0.05" min="0">
+      <p class="hint">Merges near-straight points to shrink the G-code file. 0 disables.</p>
+    </div>
+    <div class="field" style="display:flex;align-items:center;gap:8px;">
+      <input type="checkbox" id="optimizeOrder" checked style="width:auto;"><label for="optimizeOrder" style="margin:0;">Optimize travel order</label>
+    </div>
+    <p class="hint" style="margin-top:-8px;">Reorders strokes to cut pen-up travel. Auto-skipped above ~3000 strokes to stay responsive.</p>
+
+    <button class="solid" id="generateBtn" style="margin-top:8px;">Generate G-code</button>
   </section>
 
   <!-- CENTER: PREVIEW -->
@@ -339,6 +367,9 @@
       <div class="stat"><div class="num" id="statPaths">0</div><div class="lbl">Strokes</div></div>
       <div class="stat"><div class="num" id="statDist">0</div><div class="lbl">Draw dist (mm)</div></div>
       <div class="stat"><div class="num" id="statTime">0:00</div><div class="lbl">Est. time</div></div>
+    </div>
+    <div class="stats" style="grid-template-columns:1fr;">
+      <div class="stat"><div class="num" id="statLines">0</div><div class="lbl">G-code lines generated</div></div>
     </div>
   </section>
 
@@ -388,6 +419,12 @@
   let bedW = 220, bedH = 220;
   let gcodeLines = [];
   let port, reader, writer, keepReading = false;
+  let sourceMode = 'svg';  // 'svg' | 'image'
+  let loadedImage = null;  // HTMLImageElement when sourceMode === 'image'
+
+  function updateModeUI() {
+    $('shadingPanel').style.display = sourceMode === 'image' ? 'block' : 'none';
+  }
 
   // ---------- UI wiring ----------
   const printerSelect = $('printerSelect');
@@ -419,16 +456,42 @@
   dropzone.addEventListener('drop', e => {
     e.preventDefault(); dropzone.classList.remove('drag');
     const f = e.dataTransfer.files[0];
-    if (f) loadSVGFile(f);
+    if (f) handleFile(f);
   });
   fileInput.addEventListener('change', e => {
-    if (e.target.files[0]) loadSVGFile(e.target.files[0]);
+    if (e.target.files[0]) handleFile(e.target.files[0]);
   });
-  function loadSVGFile(file) {
-    const reader = new FileReader();
-    reader.onload = e => { $('svgPaste').value = e.target.result; dropzone.innerHTML = `<strong>${file.name}</strong> loaded`; };
-    reader.readAsText(file);
+  function handleFile(file) {
+    const isSVG = file.type.includes('svg') || /\.svg$/i.test(file.name);
+    if (isSVG) {
+      const r = new FileReader();
+      r.onload = e => {
+        $('svgPaste').value = e.target.result;
+        sourceMode = 'svg'; loadedImage = null;
+        dropzone.innerHTML = `<strong>${file.name}</strong> loaded (vector)`;
+        updateModeUI();
+      };
+      r.readAsText(file);
+    } else {
+      const r = new FileReader();
+      r.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          loadedImage = img; sourceMode = 'image';
+          $('svgPaste').value = '';
+          dropzone.innerHTML = `<strong>${file.name}</strong> loaded (${img.naturalWidth}×${img.naturalHeight}px)`;
+          updateModeUI();
+        };
+        img.onerror = () => alert('Could not read that image file.');
+        img.src = e.target.result;
+      };
+      r.readAsDataURL(file);
+    }
   }
+  // typing/pasting SVG markup manually switches back to vector mode
+  $('svgPaste').addEventListener('input', () => {
+    if ($('svgPaste').value.trim()) { sourceMode = 'svg'; loadedImage = null; updateModeUI(); }
+  });
 
   $('generateBtn').addEventListener('click', generate);
 
@@ -480,6 +543,124 @@
 
     document.body.removeChild(host);
     return subpaths;
+  }
+
+  // ---------- Raster shading (PNG/JPEG -> hatched line-work) ----------
+  const BAYER8 = [
+    [ 0,48,12,60, 3,51,15,63],[32,16,44,28,35,19,47,31],
+    [ 8,56, 4,52,11,59, 7,55],[40,24,36,20,43,27,39,23],
+    [ 2,50,14,62, 1,49,13,61],[34,18,46,30,33,17,45,29],
+    [10,58, 6,54, 9,57, 5,53],[42,26,38,22,41,25,37,21]
+  ];
+  function bayerThreshold(x, y) { return (BAYER8[y & 7][x & 7] + 0.5) / 64 * 255; }
+
+  function processRasterImage(img, opts) {
+    const { targetWidthMM, linePitchMM, brightness, invert, crosshatch } = opts;
+    let wPx = Math.round(targetWidthMM / Math.max(0.15, linePitchMM));
+    wPx = Math.max(20, Math.min(600, wPx));
+    let hPx = Math.round(wPx * (img.naturalHeight / img.naturalWidth));
+    hPx = Math.max(10, Math.min(600, hPx));
+
+    const off = document.createElement('canvas');
+    off.width = wPx; off.height = hPx;
+    const octx = off.getContext('2d');
+    octx.drawImage(img, 0, 0, wPx, hPx);
+    const data = octx.getImageData(0, 0, wPx, hPx).data;
+
+    const lum = new Float32Array(wPx * hPx);
+    for (let y = 0; y < hPx; y++) {
+      for (let x = 0; x < wPx; x++) {
+        const i = (y * wPx + x) * 4;
+        let l = 0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2];
+        l += brightness;
+        if (invert) l = 255 - l;
+        lum[y*wPx+x] = Math.max(0, Math.min(255, l));
+      }
+    }
+
+    const subpaths = [];
+    // Horizontal serpentine hatch — darker pixels get "on" more often via ordered dithering.
+    for (let y = 0; y < hPx; y++) {
+      const runs = [];
+      let runStart = -1;
+      for (let x = 0; x < wPx; x++) {
+        const on = lum[y*wPx+x] < bayerThreshold(x, y);
+        if (on && runStart === -1) runStart = x;
+        if (!on && runStart !== -1) { runs.push([runStart, x-1]); runStart = -1; }
+      }
+      if (runStart !== -1) runs.push([runStart, wPx-1]);
+      const ordered = (y % 2 === 0) ? runs : runs.slice().reverse();
+      ordered.forEach(([a,b]) => {
+        const p1 = {x:a, y:y+0.5}, p2 = {x:b+1, y:y+0.5};
+        subpaths.push((y % 2 === 0) ? [p1,p2] : [p2,p1]);
+      });
+    }
+
+    // Optional second pass: vertical strokes only in deep shadows, for richer blacks.
+    if (crosshatch) {
+      const darkThresh = 70;
+      for (let x = 0; x < wPx; x++) {
+        const runs = [];
+        let runStart = -1;
+        for (let y = 0; y < hPx; y++) {
+          const on = lum[y*wPx+x] < darkThresh;
+          if (on && runStart === -1) runStart = y;
+          if (!on && runStart !== -1) { runs.push([runStart, y-1]); runStart = -1; }
+        }
+        if (runStart !== -1) runs.push([runStart, hPx-1]);
+        const ordered = (x % 2 === 0) ? runs : runs.slice().reverse();
+        ordered.forEach(([a,b]) => {
+          const p1 = {x:x+0.5, y:a}, p2 = {x:x+0.5, y:b+1};
+          subpaths.push((x % 2 === 0) ? [p1,p2] : [p2,p1]);
+        });
+      }
+    }
+    return subpaths;
+  }
+
+  // ---------- Efficiency: simplify + travel-order optimization ----------
+  function perpendicularDistance(p, a, b) {
+    const dx = b.x-a.x, dy = b.y-a.y;
+    if (dx === 0 && dy === 0) return Math.hypot(p.x-a.x, p.y-a.y);
+    const t = ((p.x-a.x)*dx + (p.y-a.y)*dy) / (dx*dx + dy*dy);
+    const px = a.x + t*dx, py = a.y + t*dy;
+    return Math.hypot(p.x-px, p.y-py);
+  }
+  function simplifyPath(points, epsilon) {
+    if (points.length < 3) return points;
+    let dmax = 0, idx = 0;
+    const a = points[0], b = points[points.length-1];
+    for (let i = 1; i < points.length-1; i++) {
+      const d = perpendicularDistance(points[i], a, b);
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax > epsilon) {
+      const left = simplifyPath(points.slice(0, idx+1), epsilon);
+      const right = simplifyPath(points.slice(idx), epsilon);
+      return left.slice(0, -1).concat(right);
+    }
+    return [a, b];
+  }
+  function reorderPaths(paths) {
+    if (paths.length < 2) return paths;
+    const remaining = paths.slice();
+    const ordered = [];
+    let cur = {x:0, y:0};
+    while (remaining.length) {
+      let bestI = 0, bestD = Infinity, bestRev = false;
+      for (let i = 0; i < remaining.length; i++) {
+        const p = remaining[i];
+        const dS = Math.hypot(p[0].x-cur.x, p[0].y-cur.y);
+        const dE = Math.hypot(p[p.length-1].x-cur.x, p[p.length-1].y-cur.y);
+        if (dS < bestD) { bestD = dS; bestI = i; bestRev = false; }
+        if (dE < bestD) { bestD = dE; bestI = i; bestRev = true; }
+      }
+      let chosen = remaining.splice(bestI, 1)[0];
+      if (bestRev) chosen = chosen.slice().reverse();
+      ordered.push(chosen);
+      cur = chosen[chosen.length-1];
+    }
+    return ordered;
   }
 
   function transformToBed(subpaths, targetWidthMM, bedWmm, bedHmm, marginMM) {
@@ -569,28 +750,49 @@
   // ---------- Generate flow ----------
   function generate() {
     try {
-      const svgText = $('svgPaste').value.trim();
-      if (!svgText) { alert('Load or paste an SVG first.'); return; }
-
       if (printerSelect.value === 'custom') {
         bedW = parseFloat($('bedW').value); bedH = parseFloat($('bedH').value);
       } else {
         const p = PRINTERS[printerSelect.value]; bedW = p.w; bedH = p.h;
       }
 
-      const raw = flattenSVGString(svgText);
-      if (raw.length === 0) { alert('No drawable shapes found in that SVG (paths / lines / polylines / polygons / rects / circles / ellipses).'); return; }
-
       const targetWidth = parseFloat($('drawWidth').value);
       const margin = parseFloat($('margin').value);
-      const result = transformToBed(raw, targetWidth, bedW, bedH, margin);
-      currentPaths = result.paths;
 
-      $('serialWarn').classList.toggle('show', false);
+      let raw;
+      if (sourceMode === 'image') {
+        if (!loadedImage) { alert('Load a PNG or JPEG first.'); return; }
+        raw = processRasterImage(loadedImage, {
+          targetWidthMM: targetWidth,
+          linePitchMM: parseFloat($('linePitch').value),
+          brightness: parseFloat($('darkness').value),
+          invert: $('invertImg').checked,
+          crosshatch: $('crosshatchImg').checked,
+        });
+      } else {
+        const svgText = $('svgPaste').value.trim();
+        if (!svgText) { alert('Load or paste an SVG, or drop a PNG/JPEG.'); return; }
+        raw = flattenSVGString(svgText);
+      }
+      if (raw.length === 0) { alert('No drawable content found in that file.'); return; }
+
+      const result = transformToBed(raw, targetWidth, bedW, bedH, margin);
+      let paths = result.paths;
+
+      // --- efficiency passes ---
+      const tol = parseFloat($('simplifyTol').value) || 0;
+      if (tol > 0) paths = paths.map(p => simplifyPath(p, tol));
+      if ($('optimizeOrder').checked && paths.length <= 3000) {
+        paths = reorderPaths(paths);
+      }
+      currentPaths = paths;
+
       const warn = $('serialWarn');
       if (result.clamped) {
         warn.textContent = `Drawing was larger than the printable area — scaled down to fit within the ${margin}mm margin.`;
         warn.classList.add('show');
+      } else if (!('serial' in navigator)) {
+        // leave the browser-support warning in place
       } else {
         warn.classList.remove('show');
       }
@@ -604,6 +806,7 @@
 
       $('statPaths').textContent = currentPaths.length;
       $('statDist').textContent = Math.round(drawDist);
+      $('statLines').textContent = lines.length;
       const travelFeed = parseFloat($('travelFeed').value);
       const drawFeed = parseFloat($('drawFeed').value);
       const estMinutes = drawDist / drawFeed + (currentPaths.length * 2 * (bedW/travelFeed));

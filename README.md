@@ -21,8 +21,31 @@ No build step, no dependencies, no server. It's a single HTML file that runs ent
 ### Option 1 — Use it online
 Enable GitHub Pages for this repo (**Settings → Pages → Deploy from branch → main / root**) and open the resulting `https://<username>.github.io/<repo>/` URL.
 
-### Option 2 — Run it locally
+### Option 2 — Open the file directly
 Just open `index.html` in Chrome or Edge. No install required.
+
+### Option 3 — Desktop app (Windows/Mac/Linux)
+This repo also ships as an Electron app, so it can run as a real installed program instead of a browser tab — same tool, native window, and USB/serial connects without the browser's permission popup dance.
+
+**Download a prebuilt installer:** once this repo has a tagged release, prebuilt installers (`.exe` for Windows, `.dmg` for Mac, `.AppImage` for Linux) are attached automatically — check the **[Releases](../../releases)** page.
+
+**Build it yourself:**
+```
+npm install
+npm start          # run it in dev mode
+npm run dist        # build an installer for your current OS
+npm run dist:win     # cross-target flags, if the platform supports it
+npm run dist:mac
+npm run dist:linux
+```
+Installers land in `dist/`.
+
+**Publish a new release with auto-built installers:** tag a commit and push it — a GitHub Actions workflow (`.github/workflows/build.yml`) builds the Windows/Mac/Linux installers on real runners for each OS and attaches them to a GitHub Release:
+```
+git tag v1.0.0
+git push origin v1.0.0
+```
+Check the **Actions** tab for build progress; the release with all three installers appears once it finishes (a few minutes).
 
 ## Converting your printer
 
