@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PLOTBED — SVG to Pen Plotter G-code</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink-black:#1c1b19;
+    --panel:#242220;
+    --panel-2:#2c2926;
+    --paper:#f2ede4;
+    --paper-line:#d9d0bd;
+    --brass:#c98a3e;
+    --brass-dim:#8f6430;
+    --pen-blue:#3a5f8a;
+    --text-hi:#f2ede4;
+    --text-lo:#a49c8d;
+    --danger:#b6503a;
+    --ok:#5f8a5a;
+    --radius:3px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--ink-black);
+    color:var(--text-hi);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;
+    line-height:1.5;
+    min-height:100vh;
+  }
+  ::selection{background:var(--brass);color:var(--ink-black);}
+
+  header{
+    padding:28px 32px 20px;
+    border-bottom:1px solid #38352f;
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  header .title-block{display:flex;align-items:baseline;gap:14px;}
+  h1{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:700;
+    font-size:22px;
+    letter-spacing:0.02em;
+    margin:0;
+    color:var(--text-hi);
+  }
+  h1 .dot{color:var(--brass);}
+  .tagline{color:var(--text-lo);font-size:12px;letter-spacing:0.03em;}
+  .badge{
+    font-size:10px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    color:var(--brass);
+    border:1px solid var(--brass-dim);
+    padding:3px 8px;
+    border-radius:var(--radius);
+  }
+
+  main{
+    display:grid;
+    grid-template-columns:340px 1fr 380px;
+    gap:1px;
+    background:#38352f;
+  }
+  @media (max-width:1100px){
+    main{grid-template-columns:1fr;}
+  }
+  section{background:var(--ink-black);padding:24px;}
+
+  .section-label{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:600;
+    font-size:11px;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+    color:var(--brass);
+    margin:0 0 16px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .section-label::after{
+    content:'';
+    flex:1;
+    height:1px;
+    background:#38352f;
+  }
+
+  .field{margin-bottom:16px;}
+  .field label{
+    display:block;
+    font-size:11px;
+    color:var(--text-lo);
+    margin-bottom:6px;
+    letter-spacing:0.02em;
+  }
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  select,input[type=number],input[type=text],textarea{
+    width:100%;
+    background:var(--panel);
+    border:1px solid #423e37;
+    color:var(--text-hi);
+    padding:8px 10px;
+    border-radius:var(--radius);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12.5px;
+  }
+  select:focus,input:focus,textarea:focus{
+    outline:none;
+    border-color:var(--brass-dim);
+  }
+  textarea{resize:vertical;}
+  .hint{font-size:10.5px;color:#6f6a5e;margin-top:4px;}
+
+  .radio-group{display:flex;gap:6px;}
+  .radio-group label{
+    flex:1;
+    text-align:center;
+    padding:8px 6px;
+    background:var(--panel);
+    border:1px solid #423e37;
+    border-radius:var(--radius);
+    cursor:pointer;
+    font-size:11.5px;
+    color:var(--text-lo);
+    transition:all .12s;
+  }
+  .radio-group input{display:none;}
+  .radio-group input:checked + span{color:var(--ink-black);}
+  .radio-group label:has(input:checked){
+    background:var(--brass);
+    border-color:var(--brass);
+    color:var(--ink-black);
+    font-weight:600;
+  }
+
+  .dropzone{
+    border:1.5px dashed #423e37;
+    border-radius:var(--radius);
+    padding:22px 14px;
+    text-align:center;
+    color:var(--text-lo);
+    font-size:11.5px;
+    cursor:pointer;
+    transition:border-color .12s, background .12s;
+  }
+  .dropzone.drag{border-color:var(--brass);background:#2a2620;}
+  .dropzone strong{color:var(--brass);font-weight:600;}
+
+  button{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:600;
+    font-size:12.5px;
+    letter-spacing:0.03em;
+    padding:10px 16px;
+    border-radius:var(--radius);
+    border:1px solid var(--brass);
+    background:transparent;
+    color:var(--brass);
+    cursor:pointer;
+    transition:all .12s;
+    width:100%;
+  }
+  button:hover:not(:disabled){background:var(--brass);color:var(--ink-black);}
+  button.solid{background:var(--brass);color:var(--ink-black);}
+  button.solid:hover:not(:disabled){background:#dc9a4c;}
+  button.danger{border-color:var(--danger);color:var(--danger);}
+  button.danger:hover:not(:disabled){background:var(--danger);color:var(--text-hi);}
+  button:disabled{opacity:0.35;cursor:not-allowed;}
+  .btn-row{display:flex;gap:8px;margin-top:8px;}
+
+  /* Canvas / preview */
+  .canvas-wrap{
+    background:var(--paper);
+    border-radius:var(--radius);
+    position:relative;
+    overflow:hidden;
+    aspect-ratio:1/1;
+  }
+  #bedCanvas{width:100%;height:100%;display:block;}
+  .stats{
+    display:grid;
+    grid-template-columns:1fr 1fr 1fr;
+    gap:1px;
+    background:#38352f;
+    margin-top:1px;
+    border-radius:0 0 var(--radius) var(--radius);
+    overflow:hidden;
+  }
+  .stat{background:var(--panel);padding:10px 12px;}
+  .stat .num{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:600;color:var(--text-hi);}
+  .stat .lbl{font-size:9.5px;color:var(--text-lo);letter-spacing:0.06em;text-transform:uppercase;margin-top:2px;}
+
+  /* Serial / output panel */
+  .status-line{
+    display:flex;align-items:center;gap:8px;
+    font-size:11.5px;color:var(--text-lo);margin-bottom:14px;
+    padding:8px 10px;background:var(--panel);border-radius:var(--radius);
+  }
+  .status-dot{width:7px;height:7px;border-radius:50%;background:#5a564c;flex-shrink:0;}
+  .status-dot.connected{background:var(--ok);box-shadow:0 0 6px var(--ok);}
+  .status-dot.sending{background:var(--brass);box-shadow:0 0 6px var(--brass);animation:pulse 1s infinite;}
+  @keyframes pulse{50%{opacity:0.4;}}
+
+  .progress-track{
+    height:5px;background:var(--panel);border-radius:3px;overflow:hidden;margin:10px 0 4px;
+  }
+  .progress-fill{height:100%;width:0%;background:var(--brass);transition:width .1s linear;}
+  .progress-text{font-size:10.5px;color:var(--text-lo);text-align:right;}
+
+  #gcodeOut{
+    width:100%;height:220px;
+    background:var(--panel);
+    border:1px solid #423e37;
+    color:#c8bfa8;
+    font-size:11px;
+    padding:10px;
+    border-radius:var(--radius);
+    resize:vertical;
+    white-space:pre;
+  }
+
+  .console{
+    background:#0f0e0d;
+    border-radius:var(--radius);
+    height:110px;
+    overflow-y:auto;
+    padding:8px 10px;
+    font-size:10.5px;
+    color:#7fbf7a;
+    margin-top:10px;
+  }
+  .console div{opacity:0.85;}
+  .console .sent{color:#6d92c4;}
+  .console .err{color:var(--danger);}
+
+  footer{
+    padding:16px 32px 28px;
+    color:#5c584e;
+    font-size:10.5px;
+    text-align:center;
+  }
+  footer a{color:var(--text-lo);}
+
+  .warn-banner{
+    background:#3a2a1c;border:1px solid var(--brass-dim);color:#e0b878;
+    padding:8px 10px;border-radius:var(--radius);font-size:11px;margin-bottom:14px;
+    display:none;
+  }
+  .warn-banner.show{display:block;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>PLOT<span class="dot">·</span>BED</h1>
+    <span class="tagline">SVG → G-code → Ender 3 S1 / CR-10 V2</span>
+  </div>
+  <span class="badge">runs entirely in your browser</span>
+</header>
+
+<main>
+
+  <!-- LEFT: SETUP -->
+  <section>
+    <p class="section-label">Machine</p>
+    <div class="field">
+      <label>Printer</label>
+      <select id="printerSelect">
+        <option value="ender3s1">Ender 3 S1 — 220 × 220 mm</option>
+        <option value="cr10v2">CR-10 V2 — 300 × 300 mm</option>
+        <option value="custom">Custom bed size</option>
+      </select>
+    </div>
+    <div class="row2" id="customBedRow" style="display:none;">
+      <div class="field"><label>Bed width (mm)</label><input type="number" id="bedW" value="220"></div>
+      <div class="field"><label>Bed height (mm)</label><input type="number" id="bedH" value="220"></div>
+    </div>
+
+    <div class="field">
+      <label>Pen-lift mechanism</label>
+      <div class="radio-group">
+        <label><input type="radio" name="lift" value="z" checked><span>Z-axis lift</span></label>
+        <label><input type="radio" name="lift" value="servo"><span>Servo (M280)</span></label>
+      </div>
+      <p class="hint" id="liftHint">Raises the whole Z axis between strokes. No extra hardware needed.</p>
+    </div>
+
+    <div class="row2" id="zFields">
+      <div class="field"><label>Pen-up Z (mm)</label><input type="number" id="zUp" value="4" step="0.5"></div>
+      <div class="field"><label>Pen-down Z (mm)</label><input type="number" id="zDown" value="0.2" step="0.1"></div>
+    </div>
+    <div class="row2" id="servoFields" style="display:none;">
+      <div class="field"><label>Servo up angle</label><input type="number" id="servoUp" value="90"></div>
+      <div class="field"><label>Servo down angle</label><input type="number" id="servoDown" value="30"></div>
+    </div>
+
+    <div class="row2">
+      <div class="field"><label>Travel feed (mm/min)</label><input type="number" id="travelFeed" value="4000"></div>
+      <div class="field"><label>Draw feed (mm/min)</label><input type="number" id="drawFeed" value="1800"></div>
+    </div>
+
+    <p class="section-label" style="margin-top:24px;">Artwork</p>
+    <div class="field">
+      <div class="dropzone" id="dropzone">
+        Drop an <strong>.svg</strong> file here<br>or click to browse
+        <input type="file" id="fileInput" accept="image/svg+xml,.svg" style="display:none;">
+      </div>
+    </div>
+    <div class="field">
+      <label>...or paste SVG markup</label>
+      <textarea id="svgPaste" rows="4" placeholder="&lt;svg&gt;...&lt;/svg&gt;"></textarea>
+    </div>
+
+    <div class="row2">
+      <div class="field"><label>Drawing width (mm)</label><input type="number" id="drawWidth" value="150"></div>
+      <div class="field"><label>Margin (mm)</label><input type="number" id="margin" value="10"></div>
+    </div>
+
+    <button class="solid" id="generateBtn">Generate G-code</button>
+  </section>
+
+  <!-- CENTER: PREVIEW -->
+  <section>
+    <p class="section-label">Toolpath preview</p>
+    <div class="canvas-wrap">
+      <canvas id="bedCanvas" width="800" height="800"></canvas>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="num" id="statPaths">0</div><div class="lbl">Strokes</div></div>
+      <div class="stat"><div class="num" id="statDist">0</div><div class="lbl">Draw dist (mm)</div></div>
+      <div class="stat"><div class="num" id="statTime">0:00</div><div class="lbl">Est. time</div></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: OUTPUT / SERIAL -->
+  <section>
+    <p class="section-label">G-code</p>
+    <textarea id="gcodeOut" readonly placeholder="Generated G-code will appear here..."></textarea>
+    <div class="btn-row">
+      <button id="downloadBtn" disabled>Download .gcode</button>
+      <button id="copyBtn" disabled>Copy</button>
+    </div>
+
+    <p class="section-label" style="margin-top:24px;">Send over USB</p>
+    <div class="warn-banner" id="serialWarn">Web Serial isn't supported in this browser. Use Chrome or Edge on desktop, or download the .gcode file and load it from an SD card / OctoPrint / Pronterface instead.</div>
+    <div class="status-line">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Not connected</span>
+    </div>
+    <div class="btn-row">
+      <button id="connectBtn">Connect printer</button>
+    </div>
+    <div class="btn-row">
+      <button class="solid" id="sendBtn" disabled>Send G-code</button>
+      <button class="danger" id="stopBtn" disabled>Stop</button>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText">0 / 0 lines</div>
+    <div class="console" id="consoleLog"></div>
+  </section>
+
+</main>
+
+<footer>
+  Flatten curves client-side, scale to bed, stream over Web Serial. No data leaves your machine. · Works as a static page — drop this file into a GitHub repo and enable Pages to host it.
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const PRINTERS = {
+    ender3s1: {w:220,h:220},
+    cr10v2:   {w:300,h:300},
+  };
+
+  let currentPaths = [];   // array of {x,y} arrays, in mm, already transformed for the bed
+  let bedW = 220, bedH = 220;
+  let gcodeLines = [];
+  let port, reader, writer, keepReading = false;
+
+  // ---------- UI wiring ----------
+  const printerSelect = $('printerSelect');
+  printerSelect.addEventListener('change', () => {
+    $('customBedRow').style.display = printerSelect.value === 'custom' ? 'grid' : 'none';
+    if (printerSelect.value !== 'custom') {
+      const p = PRINTERS[printerSelect.value];
+      $('bedW').value = p.w; $('bedH').value = p.h;
+    }
+    drawBed();
+  });
+
+  document.querySelectorAll('input[name=lift]').forEach(r => {
+    r.addEventListener('change', () => {
+      const isZ = document.querySelector('input[name=lift]:checked').value === 'z';
+      $('zFields').style.display = isZ ? 'grid' : 'none';
+      $('servoFields').style.display = isZ ? 'none' : 'grid';
+      $('liftHint').textContent = isZ
+        ? 'Raises the whole Z axis between strokes. No extra hardware needed.'
+        : 'Sends M280 P0 S<angle> to a servo on the BLTouch/probe port between strokes.';
+    });
+  });
+
+  const dropzone = $('dropzone');
+  const fileInput = $('fileInput');
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault(); dropzone.classList.remove('drag');
+    const f = e.dataTransfer.files[0];
+    if (f) loadSVGFile(f);
+  });
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) loadSVGFile(e.target.files[0]);
+  });
+  function loadSVGFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => { $('svgPaste').value = e.target.result; dropzone.innerHTML = `<strong>${file.name}</strong> loaded`; };
+    reader.readAsText(file);
+  }
+
+  $('generateBtn').addEventListener('click', generate);
+
+  // ---------- SVG flattening ----------
+  function flattenSVGString(svgString) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgString, 'image/svg+xml');
+    const svgEl = doc.querySelector('svg');
+    if (!svgEl || doc.querySelector('parsererror')) throw new Error('Could not parse SVG markup.');
+
+    // Attach off-screen but rendered so getCTM()/getPointAtLength() resolve correctly.
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:-99999px;top:0;opacity:0;pointer-events:none;';
+    const imported = document.importNode(svgEl, true);
+    host.appendChild(imported);
+    document.body.appendChild(host);
+
+    const shapes = imported.querySelectorAll('path, line, polyline, polygon, rect, circle, ellipse');
+    const subpaths = [];
+
+    shapes.forEach(el => {
+      // Skip hidden elements
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return;
+      if (el.getAttribute('fill') === 'none' && !el.getAttribute('stroke')) {
+        // still plot outlines even without stroke defined; only skip if explicitly invisible
+      }
+      let len;
+      try { len = el.getTotalLength(); } catch (e) { return; }
+      if (!len || len < 0.01) return;
+
+      const steps = Math.min(2000, Math.max(2, Math.ceil(len / 1.2)));
+      const pts = [];
+      const ctm = el.getCTM();
+      for (let i = 0; i <= steps; i++) {
+        const l = (len * i) / steps;
+        const p = el.getPointAtLength(l);
+        if (ctm) {
+          const svgPt = imported.createSVGPoint();
+          svgPt.x = p.x; svgPt.y = p.y;
+          const tp = svgPt.matrixTransform(ctm);
+          pts.push({x: tp.x, y: tp.y});
+        } else {
+          pts.push({x: p.x, y: p.y});
+        }
+      }
+      subpaths.push(pts);
+    });
+
+    document.body.removeChild(host);
+    return subpaths;
+  }
+
+  function transformToBed(subpaths, targetWidthMM, bedWmm, bedHmm, marginMM) {
+    // bbox
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    subpaths.forEach(pts => pts.forEach(p => {
+      if (p.x<minX) minX=p.x; if (p.x>maxX) maxX=p.x;
+      if (p.y<minY) minY=p.y; if (p.y>maxY) maxY=p.y;
+    }));
+    if (!isFinite(minX)) return {paths:[], width:0, height:0, clamped:false};
+
+    const bboxW = Math.max(0.001, maxX - minX);
+    const bboxH = Math.max(0.001, maxY - minY);
+    const scale = targetWidthMM / bboxW;
+    let targetHeightMM = bboxH * scale;
+
+    // clamp to available area
+    const availW = bedWmm - 2*marginMM;
+    const availH = bedHmm - 2*marginMM;
+    let clamped = false;
+    let finalScale = scale;
+    if (targetWidthMM > availW || targetHeightMM > availH) {
+      const s2 = Math.min(availW / bboxW, availH / bboxH);
+      finalScale = s2;
+      clamped = true;
+    }
+    const finalW = bboxW * finalScale;
+    const finalH = bboxH * finalScale;
+    const offX = (bedWmm - finalW) / 2;
+    const offY = (bedHmm - finalH) / 2;
+
+    const outPaths = subpaths.map(pts => pts.map(p => ({
+      x: (p.x - minX) * finalScale + offX,
+      y: bedHmm - ((p.y - minY) * finalScale + offY), // flip Y: SVG down -> bed up
+    })));
+
+    return {paths: outPaths, width: finalW, height: finalH, clamped};
+  }
+
+  // ---------- G-code generation ----------
+  function buildGcode(paths) {
+    const liftMode = document.querySelector('input[name=lift]:checked').value;
+    const zUp = parseFloat($('zUp').value), zDown = parseFloat($('zDown').value);
+    const servoUp = parseInt($('servoUp').value), servoDown = parseInt($('servoDown').value);
+    const travelFeed = parseFloat($('travelFeed').value);
+    const drawFeed = parseFloat($('drawFeed').value);
+
+    const penUp = () => liftMode === 'z'
+      ? `G1 Z${zUp.toFixed(2)} F1000`
+      : `M280 P0 S${servoUp}`;
+    const penDown = () => liftMode === 'z'
+      ? `G1 Z${zDown.toFixed(2)} F1000`
+      : `M280 P0 S${servoDown}`;
+
+    const lines = [];
+    lines.push('; PLOTBED generated G-code');
+    lines.push(`; ${new Date().toISOString()}`);
+    lines.push('G21 ; units: mm');
+    lines.push('G90 ; absolute positioning');
+    if (liftMode === 'servo') lines.push('M280 P0 S' + servoUp + ' ; init pen up');
+    lines.push(penUp());
+    lines.push('G28 X Y ; home XY (comment out if already homed)');
+
+    let drawDist = 0;
+    paths.forEach(pts => {
+      if (pts.length < 2) return;
+      lines.push(`; stroke, ${pts.length} pts`);
+      lines.push(penUp());
+      lines.push(`G0 F${travelFeed} X${pts[0].x.toFixed(3)} Y${pts[0].y.toFixed(3)}`);
+      lines.push(penDown());
+      if (liftMode === 'servo') lines.push('G4 P150');
+      lines.push(`G1 F${drawFeed}`);
+      for (let i = 1; i < pts.length; i++) {
+        lines.push(`G1 X${pts[i].x.toFixed(3)} Y${pts[i].y.toFixed(3)}`);
+        const dx = pts[i].x - pts[i-1].x, dy = pts[i].y - pts[i-1].y;
+        drawDist += Math.sqrt(dx*dx + dy*dy);
+      }
+      lines.push(penUp());
+    });
+
+    lines.push('G0 F' + travelFeed + ' X0 Y0 ; park');
+    lines.push('; end');
+
+    return {lines, drawDist};
+  }
+
+  // ---------- Generate flow ----------
+  function generate() {
+    try {
+      const svgText = $('svgPaste').value.trim();
+      if (!svgText) { alert('Load or paste an SVG first.'); return; }
+
+      if (printerSelect.value === 'custom') {
+        bedW = parseFloat($('bedW').value); bedH = parseFloat($('bedH').value);
+      } else {
+        const p = PRINTERS[printerSelect.value]; bedW = p.w; bedH = p.h;
+      }
+
+      const raw = flattenSVGString(svgText);
+      if (raw.length === 0) { alert('No drawable shapes found in that SVG (paths / lines / polylines / polygons / rects / circles / ellipses).'); return; }
+
+      const targetWidth = parseFloat($('drawWidth').value);
+      const margin = parseFloat($('margin').value);
+      const result = transformToBed(raw, targetWidth, bedW, bedH, margin);
+      currentPaths = result.paths;
+
+      $('serialWarn').classList.toggle('show', false);
+      const warn = $('serialWarn');
+      if (result.clamped) {
+        warn.textContent = `Drawing was larger than the printable area — scaled down to fit within the ${margin}mm margin.`;
+        warn.classList.add('show');
+      } else {
+        warn.classList.remove('show');
+      }
+
+      const {lines, drawDist} = buildGcode(currentPaths);
+      gcodeLines = lines;
+      $('gcodeOut').value = lines.join('\n');
+      $('downloadBtn').disabled = false;
+      $('copyBtn').disabled = false;
+      $('sendBtn').disabled = !port;
+
+      $('statPaths').textContent = currentPaths.length;
+      $('statDist').textContent = Math.round(drawDist);
+      const travelFeed = parseFloat($('travelFeed').value);
+      const drawFeed = parseFloat($('drawFeed').value);
+      const estMinutes = drawDist / drawFeed + (currentPaths.length * 2 * (bedW/travelFeed));
+      const mm = Math.floor(estMinutes), ss = Math.round((estMinutes-mm)*60);
+      $('statTime').textContent = `${mm}:${String(ss).padStart(2,'0')}`;
+
+      drawBed();
+    } catch (err) {
+      alert('Error: ' + err.message);
+      console.error(err);
+    }
+  }
+
+  // ---------- Canvas preview ----------
+  function drawBed() {
+    const canvas = $('bedCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#f2ede4';
+    ctx.fillRect(0,0,W,H);
+
+    const pad = 30;
+    const scale = Math.min((W-2*pad)/bedW, (H-2*pad)/bedH);
+    const ox = (W - bedW*scale)/2, oy = (H - bedH*scale)/2;
+
+    // grid every 10mm
+    ctx.strokeStyle = '#d9d0bd';
+    ctx.lineWidth = 1;
+    for (let x=0; x<=bedW; x+=10) {
+      ctx.beginPath();
+      ctx.moveTo(ox+x*scale, oy);
+      ctx.lineTo(ox+x*scale, oy+bedH*scale);
+      ctx.stroke();
+    }
+    for (let y=0; y<=bedH; y+=10) {
+      ctx.beginPath();
+      ctx.moveTo(ox, oy+y*scale);
+      ctx.lineTo(ox+bedW*scale, oy+y*scale);
+      ctx.stroke();
+    }
+    // bed border
+    ctx.strokeStyle = '#8f6430';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ox, oy, bedW*scale, bedH*scale);
+
+    // paths
+    ctx.strokeStyle = '#3a5f8a';
+    ctx.lineWidth = 1.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    currentPaths.forEach(pts => {
+      ctx.beginPath();
+      pts.forEach((p,i) => {
+        const px = ox + p.x*scale, py = oy + (bedH-p.y)*scale;
+        if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+      });
+      ctx.stroke();
+    });
+  }
+  drawBed();
+  window.addEventListener('resize', drawBed);
+
+  // ---------- Download / copy ----------
+  $('downloadBtn').addEventListener('click', () => {
+    const blob = new Blob([gcodeLines.join('\n')], {type:'text/plain'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'plot.gcode';
+    a.click();
+  });
+  $('copyBtn').addEventListener('click', () => {
+    navigator.clipboard.writeText(gcodeLines.join('\n'));
+    $('copyBtn').textContent = 'Copied';
+    setTimeout(()=> $('copyBtn').textContent = 'Copy', 1200);
+  });
+
+  // ---------- Web Serial ----------
+  const statusDot = $('statusDot'), statusText = $('statusText');
+  const consoleLog = $('consoleLog');
+  function log(msg, cls) {
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = msg;
+    consoleLog.appendChild(d);
+    consoleLog.scrollTop = consoleLog.scrollHeight;
+  }
+
+  if (!('serial' in navigator)) {
+    $('serialWarn').classList.add('show');
+    $('serialWarn').textContent = "Web Serial isn't supported in this browser. Use Chrome or Edge on desktop, or download the .gcode file and load it from an SD card / OctoPrint / Pronterface instead.";
+    $('connectBtn').disabled = true;
+  }
+
+  $('connectBtn').addEventListener('click', async () => {
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({baudRate: 115200});
+      statusDot.classList.add('connected');
+      statusText.textContent = 'Connected';
+      $('connectBtn').textContent = 'Disconnect';
+      $('sendBtn').disabled = gcodeLines.length === 0;
+      log('Connected to printer.');
+    } catch (err) {
+      log('Connection failed: ' + err.message, 'err');
+    }
+  });
+
+  let stopRequested = false;
+  $('stopBtn').addEventListener('click', () => { stopRequested = true; log('Stop requested...'); });
+
+  $('sendBtn').addEventListener('click', async () => {
+    if (!port || gcodeLines.length === 0) return;
+    stopRequested = false;
+    $('sendBtn').disabled = true;
+    $('stopBtn').disabled = false;
+    statusDot.classList.add('sending');
+    statusText.textContent = 'Sending...';
+
+    const textEncoder = new TextEncoderStream();
+    const writableStreamClosed = textEncoder.readable.pipeTo(port.writable);
+    writer = textEncoder.writable.getWriter();
+
+    const textDecoder = new TextDecoderStream();
+    const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+    reader = textDecoder.readable.getReader();
+
+    const sendable = gcodeLines.filter(l => l.trim() && !l.trim().startsWith(';'));
+    let idx = 0;
+
+    async function waitForOk() {
+      let buffer = '';
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) return false;
+        if (value) {
+          buffer += value;
+          if (/\bok\b/i.test(buffer)) return true;
+          if (/error/i.test(buffer)) { log(buffer.trim(), 'err'); }
+        }
+      }
+    }
+
+    try {
+      for (idx = 0; idx < sendable.length; idx++) {
+        if (stopRequested) { log('Stopped by user.'); break; }
+        const line = sendable[idx];
+        await writer.write(line + '\n');
+        log('> ' + line, 'sent');
+        await waitForOk();
+        const pct = Math.round(((idx+1)/sendable.length)*100);
+        $('progressFill').style.width = pct + '%';
+        $('progressText').textContent = `${idx+1} / ${sendable.length} lines`;
+      }
+      log(stopRequested ? 'Job halted.' : 'Plot complete.');
+    } catch (err) {
+      log('Send error: ' + err.message, 'err');
+    } finally {
+      try { await reader.cancel(); } catch(e){}
+      try { reader.releaseLock(); } catch(e){}
+      try { await readableStreamClosed.catch(()=>{}); } catch(e){}
+      try { await writer.close(); } catch(e){}
+      try { await writableStreamClosed.catch(()=>{}); } catch(e){}
+      statusDot.classList.remove('sending');
+      statusText.textContent = 'Connected';
+      $('sendBtn').disabled = false;
+      $('stopBtn').disabled = true;
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
